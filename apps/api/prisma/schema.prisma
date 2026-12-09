@@ -1,0 +1,239 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+enum Role {
+  PATIENT
+  RECEPTIONIST
+  DOCTOR
+  NURSE
+  LAB_TECH
+  BILLING_OFFICER
+  ADMIN
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CHECKED_IN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum LabOrderStatus {
+  ORDERED
+  COLLECTED
+  VERIFIED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PAID
+  VOID
+}
+
+model Department {
+  id           String        @id @default(uuid())
+  code         String        @unique
+  name         String
+  staff        User[]
+  appointments Appointment[]
+  encounters   Encounter[]
+  createdAt    DateTime      @default(now())
+}
+
+model User {
+  id                   String            @id @default(uuid())
+  email                String            @unique
+  passwordHash         String
+  fullName             String
+  role                 Role
+  departmentId         String?
+  department           Department?       @relation(fields: [departmentId], references: [id])
+  patientProfile       Patient?
+  doctorAppointments   Appointment[]     @relation("DoctorAppointments")
+  doctorEncounters     Encounter[]       @relation("DoctorEncounters")
+  nurseEncounters      Encounter[]       @relation("NurseEncounters")
+  prescribedMeds       MedicationOrder[]
+  orderedLabs          LabOrder[]        @relation("OrderedByDoctor")
+  verifiedLabs         LabOrder[]        @relation("VerifiedByLabTech")
+  auditLogs            AuditLog[]
+  createdAt            DateTime          @default(now())
+
+  @@index([role, departmentId])
+}
+
+model Patient {
+  id             String        @id @default(uuid())
+  mrn            String        @unique // Medical Record Number
+  userId         String?       @unique
+  user           User?         @relation(fields: [userId], references: [id])
+  fullName       String
+  dateOfBirth    DateTime
+  gender         String
+  phone          String
+  allergies      String?
+  appointments   Appointment[]
+  encounters     Encounter[]
+  consents       Consent[]
+  invoices       Invoice[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}
+
+model Appointment {
+  id           String            @id @default(uuid())
+  patientId    String
+  patient      Patient           @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId     String
+  doctor       User              @relation("DoctorAppointments", fields: [doctorId], references: [id])
+  departmentId String
+  department   Department        @relation(fields: [departmentId], references: [id])
+  slotStart    DateTime
+  slotEnd      DateTime
+  status       AppointmentStatus @default(SCHEDULED)
+  reason       String
+  encounter    Encounter?
+  createdAt    DateTime          @default(now())
+
+  // Prevents double-booking the exact same doctor at the exact same start time
+  @@unique([doctorId, slotStart])
+  @@index([patientId, slotStart])
+}
+
+model Encounter {
+  id               String            @id @default(uuid())
+  appointmentId    String?           @unique
+  appointment      Appointment?      @relation(fields: [appointmentId], references: [id])
+  patientId        String
+  patient          Patient           @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId         String
+  doctor           User              @relation("DoctorEncounters", fields: [doctorId], references: [id])
+  nurseId          String?
+  nurse            User?             @relation("NurseEncounters", fields: [nurseId], references: [id])
+  departmentId     String
+  department       Department        @relation(fields: [departmentId], references: [id])
+  chiefComplaint   String
+  vitalsJson       Json?             // { bpSystolic, bpDiastolic, heartRate, spo2, tempC }
+  clinicalNotes    String
+  diagnoses        Diagnosis[]
+  medicationOrders MedicationOrder[]
+  labOrders        LabOrder[]
+  invoice          Invoice?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@index([patientId, createdAt])
+  @@index([doctorId])
+}
+
+model Diagnosis {
+  id          String    @id @default(uuid())
+  encounterId String
+  encounter   Encounter @relation(fields: [encounterId], references: [id], onDelete: Cascade)
+  icd10Code   String
+  description String
+  isPrimary   Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+}
+
+model MedicationOrder {
+  id           String    @id @default(uuid())
+  encounterId  String
+  encounter    Encounter @relation(fields: [encounterId], references: [id], onDelete: Cascade)
+  prescriberId String
+  prescriber   User      @relation(fields: [prescriberId], references: [id])
+  drugName     String
+  dosage       String
+  frequency    String
+  durationDays Int
+  createdAt    DateTime  @default(now())
+}
+
+model LabOrder {
+  id             String         @id @default(uuid())
+  encounterId    String
+  encounter      Encounter      @relation(fields: [encounterId], references: [id], onDelete: Cascade)
+  orderedById    String
+  orderedBy      User           @relation("OrderedByDoctor", fields: [orderedById], references: [id])
+  verifiedById   String?
+  verifiedBy     User?          @relation("VerifiedByLabTech", fields: [verifiedById], references: [id])
+  testCode       String
+  testName       String
+  status         LabOrderStatus @default(ORDERED)
+  resultValue    String?
+  referenceRange String?
+  isAbnormal     Boolean        @default(false)
+  verifiedAt     DateTime?
+  createdAt      DateTime       @default(now())
+
+  @@index([status])
+}
+
+model Invoice {
+  id            String        @id @default(uuid())
+  invoiceNumber String        @unique
+  patientId     String
+  patient       Patient       @relation(fields: [patientId], references: [id])
+  encounterId   String        @unique
+  encounter     Encounter     @relation(fields: [encounterId], references: [id])
+  lineItemsJson Json          // [{ code, label, amountInr }]
+  totalAmount   Decimal       @db.Decimal(10, 2)
+  status        InvoiceStatus @default(ISSUED)
+  paidAt        DateTime?
+  createdAt     DateTime      @default(now())
+}
+
+model Consent {
+  id              String    @id @default(uuid())
+  patientId       String
+  patient         Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  grantedToRole   Role?
+  grantedToUserId String?
+  scope           String    // e.g., "CLINICAL_READ", "AI_SUMMARIZATION"
+  isActive        Boolean   @default(true)
+  expiresAt       DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([patientId, isActive])
+}
+
+model AuditLog {
+  id            String   @id @default(uuid())
+  actorUserId   String?
+  actor         User?    @relation(fields: [actorUserId], references: [id])
+  actorRole     String
+  action        String   // e.g., "READ_ENCOUNTER", "CREATE_LAB_RESULT", "DENIED_IDOR"
+  resourceType  String
+  resourceId    String
+  correlationId String
+  outcome       String   // "SUCCESS" | "DENIED"
+  metadataJson  Json?
+  createdAt     DateTime @default(now())
+
+  @@index([resourceType, resourceId])
+  @@index([correlationId])
+}
+
+// Assessment 03 AI Extension: pgvector grounded protocol & clinical knowledge chunks
+model ProtocolChunk {
+  id           String                      @id @default(uuid())
+  protocolCode String
+  title        String
+  department   String
+  chunkIndex   Int
+  content      String
+  embedding    Unsupported("vector(1536)")?
+  metadataJson Json?
+  createdAt    DateTime                    @default(now())
+
+  @@unique([protocolCode, chunkIndex])
+}
