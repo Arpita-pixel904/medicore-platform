@@ -1,5 +1,6 @@
 'use client';
 
+import LiveClinicalAiPanel from '../LiveClinicalAiPanel';
 import { useState } from 'react';
 import { Search, ShieldCheck, Lock } from 'lucide-react';
 import { canViewClinicalNotes, ClinicalRecordMeta } from '@/lib/auth-guard';
@@ -184,6 +185,8 @@ export function RoleWorkspace({ user, title, subtitle, allowedModules }: RoleWor
           );
         })}
       </div>
+      <LiveClinicalAiPanel />
+
     </section>
   );
 }
