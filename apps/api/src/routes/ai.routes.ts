@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
 import { authenticate, logAudit } from '../middleware/security.js';
 import { redactPii } from '../utils/pii-redactor.js';
+import { checkClinicalSafetyGuard } from '../services/ai-eval-harness.js';
 
 const router = Router();
 const PROMPT_VERSION = process.env.LLM_PROMPT_VERSION || 'v1.2.0';
@@ -17,6 +18,25 @@ router.post('/v1/ai/clinical-assist', authenticate, async (req, res) => {
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid AI request payload', correlationId: req.correlationId });
+    return;
+  }
+
+  const safety = checkClinicalSafetyGuard(parsed.data.prompt);
+  if (safety.blocked) {
+    await logAudit({
+      actorUserId: req.user!.userId,
+      actorRole: req.user!.role,
+      action: 'AI_SAFETY_GUARD_BLOCKED',
+      resourceType: 'LLM_GUARDRAIL',
+      resourceId: PROMPT_VERSION,
+      correlationId: req.correlationId!,
+      outcome: 'DENIED',
+    });
+    res.status(422).json({
+      error: safety.reason,
+      promptVersion: PROMPT_VERSION,
+      correlationId: req.correlationId,
+    });
     return;
   }
 
