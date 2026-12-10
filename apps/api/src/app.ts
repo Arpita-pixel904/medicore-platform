@@ -11,8 +11,17 @@ import observabilityRoutes from './routes/observability.routes.js';
 
 export const app = express();
 
+const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000')
+  .split(',')
+  .map((o) => o.trim());
+
 app.use(helmet());
-app.use(cors({ origin: 'http://localhost:3000', credentials: true }));
+app.use(
+  cors({
+    origin: allowedOrigins,
+    credentials: true,
+  })
+);
 app.use(express.json({ limit: '1mb' }));
 app.use(attachCorrelationId);
 app.use(telemetryMiddleware);
