@@ -5,6 +5,7 @@ import morgan from 'morgan';
 import { attachCorrelationId } from './middleware/security.js';
 import clinicalRoutes from './routes/clinical.routes.js';
 import aiRoutes from './routes/ai.routes.js';
+import resilienceRoutes from './routes/resilience.routes.js';
 
 export const app = express();
 
@@ -20,6 +21,7 @@ app.get('/health', (_req, res) => {
 
 app.use('/api', clinicalRoutes);
 app.use('/api', aiRoutes);
+app.use('/api', resilienceRoutes);
 
 // Global safe error handler (no stack trace leaks)
 app.use((err: Error, req: express.Request, res: express.Response, _next: express.NextFunction) => {
